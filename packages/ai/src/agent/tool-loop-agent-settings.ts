@@ -15,6 +15,7 @@ import { TelemetrySettings } from '../telemetry/telemetry-settings';
 import { LanguageModel, ToolChoice } from '../types/language-model';
 import { DownloadFunction } from '../util/download/download-function';
 import { AgentCallParameters } from './agent';
+import { ToolLoopAgentOnAbortCallback } from './tool-loop-agent-on-abort-callback';
 import { ToolLoopAgentOnFinishCallback } from './tool-loop-agent-on-finish-callback';
 import { ToolLoopAgentOnStepFinishCallback } from './tool-loop-agent-on-step-finish-callback';
 
@@ -100,6 +101,11 @@ export type ToolLoopAgentSettings<
   onFinish?: ToolLoopAgentOnFinishCallback<NoInfer<TOOLS>>;
 
   /**
+   * Callback that is called when the agent run is aborted.
+   */
+  onAbort?: ToolLoopAgentOnAbortCallback<NoInfer<TOOLS>>;
+
+  /**
    * Additional provider-specific options. They are passed through
    * to the provider from the AI SDK and enable provider-specific
    * functionality that can be fully encapsulated in the provider.
@@ -135,7 +141,7 @@ export type ToolLoopAgentSettings<
   prepareCall?: (
     options: Omit<
       AgentCallParameters<CALL_OPTIONS, NoInfer<TOOLS>>,
-      'onStepFinish'
+      'onStepFinish' | 'onAbort'
     > &
       Pick<
         ToolLoopAgentSettings<CALL_OPTIONS, TOOLS, OUTPUT>,

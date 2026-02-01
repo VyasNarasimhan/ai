@@ -8,6 +8,7 @@ import { StreamTextResult } from '../generate-text/stream-text-result';
 import { ToolSet } from '../generate-text/tool-set';
 import { Prompt } from '../prompt';
 import { Agent, AgentCallParameters, AgentStreamParameters } from './agent';
+import { ToolLoopAgentOnAbortCallback } from './tool-loop-agent-on-abort-callback';
 import { ToolLoopAgentOnStepFinishCallback } from './tool-loop-agent-on-step-finish-callback';
 import { ToolLoopAgentSettings } from './tool-loop-agent-settings';
 
@@ -57,12 +58,15 @@ export class ToolLoopAgent<
   }): Promise<
     Omit<
       ToolLoopAgentSettings<CALL_OPTIONS, TOOLS, OUTPUT>,
-      'prepareCall' | 'instructions' | 'onStepFinish'
+      'prepareCall' | 'instructions' | 'onStepFinish' | 'onAbort'
     > &
       Prompt
   > {
-    const { onStepFinish: _settingsOnStepFinish, ...settingsWithoutCallback } =
-      this.settings;
+    const {
+      onStepFinish: _settingsOnStepFinish,
+      onAbort: _settingsOnAbort,
+      ...settingsWithoutCallback
+    } = this.settings;
 
     const baseCallArgs = {
       ...settingsWithoutCallback,
@@ -104,6 +108,21 @@ export class ToolLoopAgent<
     return methodCallback ?? constructorCallback;
   }
 
+  private mergeOnAbortCallbacks(
+    methodCallback: ToolLoopAgentOnAbortCallback<TOOLS> | undefined,
+  ): ToolLoopAgentOnAbortCallback<TOOLS> | undefined {
+    const constructorCallback = this.settings.onAbort;
+
+    if (methodCallback && constructorCallback) {
+      return async event => {
+        await constructorCallback(event);
+        await methodCallback(event);
+      };
+    }
+
+    return methodCallback ?? constructorCallback;
+  }
+
   /**
    * Generates an output from the agent (non-streaming).
    */
@@ -131,6 +150,7 @@ export class ToolLoopAgent<
     timeout,
     experimental_transform,
     onStepFinish,
+    onAbort,
     ...options
   }: AgentStreamParameters<CALL_OPTIONS, TOOLS>): Promise<
     StreamTextResult<TOOLS, OUTPUT>
@@ -141,6 +161,7 @@ export class ToolLoopAgent<
       timeout,
       experimental_transform,
       onStepFinish: this.mergeOnStepFinishCallbacks(onStepFinish),
+      onAbort: this.mergeOnAbortCallbacks(onAbort),
     });
   }
 }

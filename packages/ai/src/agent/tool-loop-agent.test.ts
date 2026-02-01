@@ -1,4 +1,7 @@
-import { LanguageModelV3CallOptions } from '@ai-sdk/provider';
+import {
+  LanguageModelV3CallOptions,
+  LanguageModelV3StreamPart,
+} from '@ai-sdk/provider';
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MockLanguageModelV3 } from '../test/mock-language-model-v3';
@@ -674,6 +677,108 @@ describe('ToolLoopAgent', () => {
           text: 'Hello, world!',
           finishReason: 'stop',
         });
+      });
+    });
+
+    describe('onAbort', () => {
+      const createAbortStreamModel = (abortController: AbortController) =>
+        new MockLanguageModelV3({
+          doStream: async _options => ({
+            stream: new ReadableStream<LanguageModelV3StreamPart>({
+              start(controller) {
+                controller.enqueue({
+                  type: 'stream-start',
+                  warnings: [],
+                });
+
+                // Abort shortly after the first chunk so the agent can fire onAbort.
+                setTimeout(() => {
+                  abortController.abort();
+                  controller.error(
+                    new DOMException(
+                      'The user aborted a request.',
+                      'AbortError',
+                    ),
+                  );
+                }, 0);
+              },
+            }),
+          }),
+        });
+
+      it('should call onAbort from constructor', async () => {
+        const abortController = new AbortController();
+        const onAbortCalls: Array<{ steps: unknown[] }> = [];
+        const agent = new ToolLoopAgent({
+          model: createAbortStreamModel(abortController),
+          onAbort: event => {
+            onAbortCalls.push(event);
+          },
+        });
+
+        const result = await agent.stream({
+          prompt: 'Hello, world!',
+          abortSignal: abortController.signal,
+        });
+
+        try {
+          await result.consumeStream();
+        } catch {
+          // Abort is expected to surface as a rejection; ignore for test.
+        }
+
+        expect(onAbortCalls).toEqual([{ steps: [] }]);
+      });
+
+      it('should call onAbort from method options', async () => {
+        const abortController = new AbortController();
+        const onAbortCalls: Array<{ steps: unknown[] }> = [];
+        const agent = new ToolLoopAgent({
+          model: createAbortStreamModel(abortController),
+        });
+
+        const result = await agent.stream({
+          prompt: 'Hello, world!',
+          abortSignal: abortController.signal,
+          onAbort: event => {
+            onAbortCalls.push(event);
+          },
+        });
+
+        try {
+          await result.consumeStream();
+        } catch {
+          // Abort is expected to surface as a rejection; ignore for test.
+        }
+
+        expect(onAbortCalls).toEqual([{ steps: [] }]);
+      });
+
+      it('should call constructor then method onAbort in order', async () => {
+        const abortController = new AbortController();
+        const calls: string[] = [];
+        const agent = new ToolLoopAgent({
+          model: createAbortStreamModel(abortController),
+          onAbort: () => {
+            calls.push('constructor');
+          },
+        });
+
+        const result = await agent.stream({
+          prompt: 'Hello, world!',
+          abortSignal: abortController.signal,
+          onAbort: () => {
+            calls.push('method');
+          },
+        });
+
+        try {
+          await result.consumeStream();
+        } catch {
+          // Abort is expected to surface as a rejection; ignore for test.
+        }
+
+        expect(calls).toEqual(['constructor', 'method']);
       });
     });
   });
